@@ -1,5 +1,7 @@
 # RAG Document Summarizer
 
+[Live demo](https://rag-document-summarizer-amaan-3.onrender.com/) · [Evaluation results](eval/RESULTS.md) · [Failure write-up](WRITEUP.md)
+
 An AI-powered document Q&A and summarization tool built on Retrieval-Augmented Generation. Upload PDFs, DOCX, or text files, then ask questions grounded in their actual content (with source citations) or generate a bullet-point summary.
 
 Chat/generation and embeddings are independently swappable, controlled by env vars: **fully local via Ollama** for development (no API key, no cost), or **Groq for chat + Gemini for embeddings** in the deployed version. That split exists because Groq — chosen for chat since it's free-tier and extremely fast — has no embeddings API at all; Gemini fills that one gap.
@@ -240,5 +242,5 @@ Render's free tier spins the backend down after ~15 minutes idle; the next reque
 
 Mohammed Amaan Khan
 
-- LinkedIn: https://linkedin.com/in/amaankhan971
+- LinkedIn: https://www.linkedin.com/in/amaankhan09/
 - GitHub: https://github.com/Amaan-Khan-09
