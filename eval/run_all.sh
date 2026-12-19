@@ -9,6 +9,7 @@ export EMBED_PROVIDER=ollama
 # generator = the app's own local default (Ollama llama3.2)
 export LLM_PROVIDER=ollama
 $PY eval/run_generation.py --mode baseline
+$PY eval/run_generation.py --mode baseline --retrieval hybrid --tag _hybrid
 $PY eval/run_generation.py --mode grounded --retrieval hybrid --tag _hybrid
 $PY eval/run_generation.py --mode grounded
 $PY eval/run_generation.py --mode closed_book

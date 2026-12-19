@@ -23,7 +23,7 @@ import common as C  # noqa: E402
 
 
 def main():
-    stems = sys.argv[1:] or ["baseline", "grounded", "grounded_hybrid"]
+    stems = sys.argv[1:] or ["baseline", "baseline_hybrid", "grounded", "grounded_hybrid"]
     corpus = C.load_corpus()
     qs = {q["id"]: q for q in C.load_questions()}
     spans = {i: [C.locate_gold(corpus, g) for g in q["gold"]] for i, q in qs.items() if q["gold"]}
