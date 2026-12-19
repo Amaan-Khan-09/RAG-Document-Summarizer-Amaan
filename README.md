@@ -124,6 +124,57 @@ There's no training step here — embeddings and generation both run on frozen, 
 - **Query latency:** ~40s end-to-end for a single question against the 87-chunk paper (embed question + retrieve + full generation) on this dev machine's CPU-only Ollama. Streaming means the user sees the first tokens in well under a second, even though total generation takes tens of seconds — the UX cost of that latency is mostly hidden by streaming, which is the actual point of implementing it.
 - **The Groq + Gemini production path was validated live**, not just written to spec: real upload through Gemini embeddings, real question through Groq, both against real API keys. Same question ("who leads the project and what is the next milestone?") that took Ollama tens of seconds on this machine came back **fully generated in 2.2 seconds** through Groq — accurate, correctly grounded, correctly cited. One real bug this surfaced: the model name from Groq's own docs at the time (`llama-3.3-70b-versatile`) returned a 404 — their model catalog had already moved past it. Fixed by querying `client.models.list()` against the real key to find what's actually available now (`openai/gpt-oss-20b`), rather than trusting docs that can go stale.
 
+## RAG Answer Quality Lab (evaluation harness)
+
+An evaluation of this app's answer quality: retrieval hit-rate and answer faithfulness, measured on 24 documents and 64 questions, plus the fixes that came out of it. **Write-up of what failed and why: [WRITEUP.md](WRITEUP.md). Full results tables: [eval/RESULTS.md](eval/RESULTS.md).**
+
+**What is measured** (all code in [`eval/`](eval/))
+
+| | |
+|---|---|
+| Corpus | 24 public-domain Python 3.x-era PEPs (`eval/corpus/`, fetched by `eval/fetch_corpus.py`), deliberately similar to each other so retrieval has to separate near neighbours |
+| Questions | `eval/questions.jsonl`: 52 answerable (35 single-fact, 7 numeric, 10 multi-document) + 12 unanswerable. Each answerable question has a verbatim gold evidence quote; `eval/make_questions.py` refuses to write the file unless every quote occurs in its document |
+| Retrieval hit-rate | doc hit@k, evidence hit@k (a top-k chunk covers >=50% of the gold quote) and MRR, over 3 chunk configurations x k in {1,3,5,8}, dense vs hybrid (`eval/run_retrieval_eval.py`; no LLM, fully offline) |
+| Faithfulness | an LLM judge (Groq `gpt-oss-120b`, a different model from the generator) lists each answer's claims and marks each as supported / unsupported by the retrieved context (`eval/run_judge.py`) |
+| Correctness | deterministic key-string match against the gold answer |
+| Hallucination | unanswerable questions: does the system decline, or invent an answer? |
+
+**Headline numbers** (generator: Ollama `llama3.2`, k=5, chunk 1000/200; n=52 answerable + 12 unanswerable; single run)
+
+| | evidence hit@5 | correct | faithful (judge, attempted answers) | unanswerable answered anyway |
+|---|---|---|---|---|
+| original app (dense retrieval, original prompt) | 0.65 | 65% | 63% | 4/12 |
+| + hybrid BM25/dense retrieval | 0.81 | 77% | not judged | 5/12 |
+| + hybrid retrieval + grounded prompt | 0.81 | 81% | 84% | 0/12 |
+
+At n=52 differences of a few points are noise (about +/-11 points at 95%); WRITEUP.md lists the limitations, the failures that remain, and one measurement-scorer bug I found and fixed along the way.
+
+**What changed in the app itself** ([`rag_engine.py`](rag_engine.py))
+- `RETRIEVAL_MODE=hybrid` (now the default; `dense` restores the old behaviour): BM25 ranking fused with the embedding ranking by reciprocal rank fusion. No new dependency.
+- `PROMPT_MODE=grounded` (opt-in; default `baseline` is byte-identical to the original prompt): labels every chunk with its source file and tells the model to say "I don't know based on the provided documents." when the context lacks the answer. Opt-in because it trades some false abstentions (17% of answerable questions in this eval) for no invented answers.
+- `RAGEngine.retrieve()` / `build_prompt()` expose retrieval and prompt-building so they can be evaluated without the Flask app.
+
+**Reproduce**
+
+```bash
+# prerequisites: the app's backend setup above, plus
+ollama pull llama3.2 && ollama pull nomic-embed-text
+pip install -r requirements.txt
+
+python eval/smoke_test.py            # offline sanity checks (seconds)
+python eval/make_questions.py        # verifies all gold quotes against the corpus
+python eval/run_retrieval_eval.py    # retrieval table (~5 min first run, embeddings are cached)
+bash eval/run_all.sh                 # generation + judging; needs GROQ_API_KEY in .env for the judge
+python eval/make_report.py           # rebuilds eval/RESULTS.md from eval/results/*
+python eval/failure_analysis.py      # buckets every failure by cause
+```
+
+Raw per-question outputs (answers, retrieved chunks, judge verdicts) are committed in `eval/results/`, so the tables can be regenerated and every number audited without re-running anything. Generation and judging resume where they stopped. The judge step uses Groq's free tier (about 100 requests/day per model), so answers are judged two per request; the generator runs locally.
+
+**AI assistance (honest disclosure)**
+
+Built on the AI-native track with **Claude Code (Claude Sonnet 5.5)**. Claude Code wrote the eval harness (`eval/*.py`, `eval/run_all.sh`), the 64-question set and gold quotes, the hybrid-retrieval / prompt-builder changes in `rag_engine.py`, and drafts of WRITEUP.md and this section. The author directed the work, reviewed the code, ran everything, and the numbers in the tables are generated by the scripts from the files in `eval/results/`, not typed in. An LLM also acts as the faithfulness *judge* (`openai/gpt-oss-120b` via Groq); its verdicts are estimates: a sample of 8 was checked by hand. The base app (Flask backend, React frontend, vector store, provider layer) predates this assignment.
+
 ## Deployment
 
 **Chosen architecture: both frontend and backend on Render (two free services, one account), Groq (chat) + Gemini (embeddings) instead of Ollama in production.** Reasoning, not just a preference:

@@ -1,0 +1,366 @@
+{
+ "baseline": {
+  "counts": {
+   "generation-wrong": 5,
+   "ok": 29,
+   "retrieval-chunk-miss": 8,
+   "correct-without-evidence": 5,
+   "retrieval-doc-miss": 5,
+   "unanswerable-abstained": 8,
+   "unanswerable-HALLUCINATED": 4
+  },
+  "ids": {
+   "generation-wrong": [
+    "s01",
+    "s10",
+    "s27",
+    "s30",
+    "m01"
+   ],
+   "ok": [
+    "s02",
+    "s03",
+    "s04",
+    "s05",
+    "s06",
+    "s07",
+    "s08",
+    "s09",
+    "s11",
+    "s14",
+    "s15",
+    "s17",
+    "s18",
+    "s20",
+    "s21",
+    "s22",
+    "s24",
+    "s26",
+    "s28",
+    "s29",
+    "s31",
+    "s33",
+    "s35",
+    "n01",
+    "n03",
+    "n05",
+    "m04",
+    "m05",
+    "m08"
+   ],
+   "retrieval-chunk-miss": [
+    "s12",
+    "s13",
+    "s16",
+    "s32",
+    "n02",
+    "m07",
+    "m09",
+    "m10"
+   ],
+   "correct-without-evidence": [
+    "s19",
+    "s25",
+    "n07",
+    "m02",
+    "m06"
+   ],
+   "retrieval-doc-miss": [
+    "s23",
+    "s34",
+    "n04",
+    "n06",
+    "m03"
+   ],
+   "unanswerable-abstained": [
+    "u01",
+    "u02",
+    "u03",
+    "u05",
+    "u09",
+    "u10",
+    "u11",
+    "u12"
+   ],
+   "unanswerable-HALLUCINATED": [
+    "u04",
+    "u06",
+    "u07",
+    "u08"
+   ]
+  }
+ },
+ "baseline_hybrid": {
+  "counts": {
+   "generation-wrong": 7,
+   "ok": 35,
+   "correct-without-evidence": 5,
+   "retrieval-chunk-miss": 2,
+   "retrieval-doc-miss": 3,
+   "unanswerable-abstained": 7,
+   "unanswerable-HALLUCINATED": 5
+  },
+  "ids": {
+   "generation-wrong": [
+    "s01",
+    "s02",
+    "s13",
+    "s19",
+    "m01",
+    "m08",
+    "m10"
+   ],
+   "ok": [
+    "s03",
+    "s04",
+    "s05",
+    "s06",
+    "s07",
+    "s08",
+    "s09",
+    "s10",
+    "s11",
+    "s12",
+    "s14",
+    "s15",
+    "s17",
+    "s18",
+    "s20",
+    "s21",
+    "s22",
+    "s24",
+    "s25",
+    "s26",
+    "s27",
+    "s28",
+    "s29",
+    "s30",
+    "s31",
+    "s33",
+    "s35",
+    "n01",
+    "n02",
+    "n03",
+    "n05",
+    "n06",
+    "m04",
+    "m05",
+    "m09"
+   ],
+   "correct-without-evidence": [
+    "s16",
+    "s32",
+    "n07",
+    "m02",
+    "m06"
+   ],
+   "retrieval-chunk-miss": [
+    "s23",
+    "m07"
+   ],
+   "retrieval-doc-miss": [
+    "s34",
+    "n04",
+    "m03"
+   ],
+   "unanswerable-abstained": [
+    "u01",
+    "u02",
+    "u04",
+    "u08",
+    "u09",
+    "u11",
+    "u12"
+   ],
+   "unanswerable-HALLUCINATED": [
+    "u03",
+    "u05",
+    "u06",
+    "u07",
+    "u10"
+   ]
+  }
+ },
+ "grounded": {
+  "counts": {
+   "generation-wrong": 5,
+   "ok": 25,
+   "abstained-with-evidence": 4,
+   "correct-without-evidence": 5,
+   "retrieval-chunk-miss": 7,
+   "retrieval-doc-miss": 6,
+   "unanswerable-abstained": 12
+  },
+  "ids": {
+   "generation-wrong": [
+    "s01",
+    "s02",
+    "s14",
+    "s27",
+    "s33"
+   ],
+   "ok": [
+    "s03",
+    "s04",
+    "s06",
+    "s07",
+    "s08",
+    "s09",
+    "s11",
+    "s15",
+    "s17",
+    "s18",
+    "s20",
+    "s21",
+    "s22",
+    "s24",
+    "s26",
+    "s28",
+    "s29",
+    "s31",
+    "s35",
+    "n01",
+    "n03",
+    "m01",
+    "m04",
+    "m05",
+    "m08"
+   ],
+   "abstained-with-evidence": [
+    "s05",
+    "s10",
+    "s30",
+    "n05"
+   ],
+   "correct-without-evidence": [
+    "s12",
+    "s25",
+    "m02",
+    "m07",
+    "m09"
+   ],
+   "retrieval-chunk-miss": [
+    "s13",
+    "s16",
+    "s32",
+    "n02",
+    "n07",
+    "m06",
+    "m10"
+   ],
+   "retrieval-doc-miss": [
+    "s19",
+    "s23",
+    "s34",
+    "n04",
+    "n06",
+    "m03"
+   ],
+   "unanswerable-abstained": [
+    "u01",
+    "u02",
+    "u03",
+    "u04",
+    "u05",
+    "u06",
+    "u07",
+    "u08",
+    "u09",
+    "u10",
+    "u11",
+    "u12"
+   ]
+  }
+ },
+ "grounded_hybrid": {
+  "counts": {
+   "generation-wrong": 1,
+   "abstained-with-evidence": 3,
+   "ok": 38,
+   "retrieval-chunk-miss": 3,
+   "correct-without-evidence": 4,
+   "retrieval-doc-miss": 3,
+   "unanswerable-abstained": 12
+  },
+  "ids": {
+   "generation-wrong": [
+    "s01"
+   ],
+   "abstained-with-evidence": [
+    "s02",
+    "s10",
+    "s19"
+   ],
+   "ok": [
+    "s03",
+    "s04",
+    "s05",
+    "s06",
+    "s07",
+    "s08",
+    "s09",
+    "s11",
+    "s12",
+    "s13",
+    "s14",
+    "s15",
+    "s17",
+    "s18",
+    "s20",
+    "s21",
+    "s22",
+    "s24",
+    "s25",
+    "s26",
+    "s27",
+    "s28",
+    "s29",
+    "s30",
+    "s31",
+    "s33",
+    "s35",
+    "n01",
+    "n02",
+    "n03",
+    "n05",
+    "n06",
+    "m01",
+    "m04",
+    "m05",
+    "m08",
+    "m09",
+    "m10"
+   ],
+   "retrieval-chunk-miss": [
+    "s16",
+    "s23",
+    "n07"
+   ],
+   "correct-without-evidence": [
+    "s32",
+    "m02",
+    "m06",
+    "m07"
+   ],
+   "retrieval-doc-miss": [
+    "s34",
+    "n04",
+    "m03"
+   ],
+   "unanswerable-abstained": [
+    "u01",
+    "u02",
+    "u03",
+    "u04",
+    "u05",
+    "u06",
+    "u07",
+    "u08",
+    "u09",
+    "u10",
+    "u11",
+    "u12"
+   ]
+  }
+ }
+}

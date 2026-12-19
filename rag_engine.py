@@ -5,6 +5,7 @@ import os
 from pypdf import PdfReader
 from docx import Document
 import hashlib
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 
@@ -14,10 +15,107 @@ from vector_store import VectorStore
 EMBED_WORKERS = 8
 FOLLOWUP_MARKER = "FOLLOWUP_QUESTIONS:"
 
+# Prompt style used by the live app. "baseline" is the original prompt;
+# "grounded" labels every chunk with its source file and tells the model to say
+# so when the context does not contain the answer. Selected by the eval lab
+# (see eval/RESULTS.md); override with PROMPT_MODE in the environment.
+PROMPT_MODE = os.getenv("PROMPT_MODE", "baseline")
+
+# "dense" = embedding similarity only (original behaviour). "hybrid" fuses it
+# with BM25 keyword ranking via reciprocal rank fusion; see eval/RESULTS.md.
+RETRIEVAL_MODE = os.getenv("RETRIEVAL_MODE", "hybrid")
+RRF_K = 60
+
+
+def _tokenize(text):
+    return re.findall(r"[a-z0-9_]+", text.lower())
+
+
+def bm25_scores(query, docs, k1=1.5, b=0.75):
+    """Plain Okapi BM25 of `query` against each text in `docs`."""
+    toks = [_tokenize(d) for d in docs]
+    n = len(toks)
+    if n == 0:
+        return []
+    avgdl = sum(len(t) for t in toks) / n or 1.0
+    df = {}
+    for t in toks:
+        for w in set(t):
+            df[w] = df.get(w, 0) + 1
+    q_terms = set(_tokenize(query))
+    scores = []
+    for t in toks:
+        tf = {}
+        for w in t:
+            tf[w] = tf.get(w, 0) + 1
+        sc = 0.0
+        for w in q_terms:
+            if w in tf:
+                idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
+                sc += idf * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * len(t) / avgdl))
+        scores.append(sc)
+    return scores
+
+
+ABSTAIN_SENTENCE = "I don't know based on the provided documents."
+
+
+def build_prompt(question, chunks, mode="baseline", followups=True):
+    """Build the generation prompt from retrieved chunks.
+
+    chunks: list of {"filename", "text"} in rank order.
+    mode:   "baseline" (original behaviour, byte-identical when followups=True)
+            or "grounded" (source-labelled context + abstain instruction).
+    followups: append the FOLLOWUP_QUESTIONS trailer the chat UI parses.
+               The eval harness passes False so the trailer is not judged.
+    """
+    trailer = (
+        f' Then, on a new line, write exactly "{FOLLOWUP_MARKER}" followed by exactly 3 short '
+        'follow-up questions the user could reasonably ask next about this document, each on '
+        'its own line starting with "- ". Only ask about things the context above could '
+        'plausibly answer.'
+    ) if followups else ""
+
+    if mode == "baseline":
+        context = "\n\n".join(c["text"] for c in chunks)
+        return f"""Based on the following context from multiple documents, answer the question accurately and concisely.
+
+Context:
+{context}
+
+Question: {question}
+
+Answer (be specific and cite which document if relevant).{trailer}"""
+
+    if mode == "grounded":
+        context = "\n\n".join(f"[Source: {c['filename']}]\n{c['text']}" for c in chunks)
+        return f"""Answer the question using ONLY the context below. Each passage is labelled with the document it comes from.
+
+Rules:
+- Use only facts stated in the context. Do not use outside knowledge, even if you think you know the answer.
+- If the context does not contain the answer, reply exactly: "{ABSTAIN_SENTENCE}"
+- Be specific and concise, and name the source document(s) you used.
+
+Context:
+{context}
+
+Question: {question}
+
+Answer:{trailer}"""
+
+    raise ValueError(f"unknown prompt mode: {mode}")
+
+
 class RAGEngine:
-    def __init__(self, persist_dir="./chroma_db"):
+    def __init__(self, persist_dir="./chroma_db", chunk_size=1000, overlap=200, embed_fn=None,
+                 retrieval_mode=None):
         self.persist_dir = persist_dir
         self.collection = VectorStore(persist_dir)
+        self.chunk_size = chunk_size
+        self.overlap = overlap
+        self.retrieval_mode = retrieval_mode or RETRIEVAL_MODE
+        # Injectable so the eval harness can cache embeddings; the app uses the default.
+        self.embed_fn = embed_fn or llm_provider.embed
 
     def extract_text(self, filepath):
         """Extract text from PDF, DOCX, or TXT files"""
@@ -75,7 +173,12 @@ class RAGEngine:
                 "image, empty, or corrupted)."
             )
 
-        chunks = self.chunk_text(text)
+        return self.index_text(text, filename, session_id)
+
+    def index_text(self, text, filename, session_id):
+        """Chunk, embed and store already-extracted text (shared by uploads and
+        the eval harness)."""
+        chunks = self.chunk_text(text, self.chunk_size, self.overlap)
         # ids are namespaced by session so the same filename uploaded by two
         # different sessions never collides in the shared store.
         doc_id = hashlib.md5(f"{session_id}:{filename}".encode()).hexdigest()
@@ -95,7 +198,7 @@ class RAGEngine:
         # (harmless there, and a real win both on a server configured with
         # OLLAMA_NUM_PARALLEL>1 and on Gemini, which does serve concurrent
         # requests) -- see README for the honest before/after numbers.
-        embed_document_chunk = lambda chunk: llm_provider.embed(chunk, task_type="RETRIEVAL_DOCUMENT")
+        embed_document_chunk = lambda chunk: self.embed_fn(chunk, task_type="RETRIEVAL_DOCUMENT")
         with ThreadPoolExecutor(max_workers=EMBED_WORKERS) as pool:
             embeddings = list(pool.map(embed_document_chunk, chunks))
 
@@ -116,13 +219,25 @@ class RAGEngine:
 
         return len(chunks)
 
+    def retrieve(self, question, session_id, n_results=5, included_filenames=None):
+        """Retrieval only: the top chunks for a question, best first, as
+        [{filename, chunk_index, text, similarity}]. Used by the eval harness;
+        the chat paths below run the same _search."""
+        embedding = self.embed_fn(question, task_type="RETRIEVAL_QUERY")
+        res = self._search(embedding, n_results, session_id, included_filenames, question=question)
+        return [
+            {"filename": m["filename"], "chunk_index": m["chunk_index"],
+             "text": d, "similarity": 1 - dist}
+            for d, m, dist in zip(res["documents"][0], res["metadatas"][0], res["distances"][0])
+        ]
+
     def query(self, question, session_id, n_results=5, included_filenames=None):
         """Query the vector database (non-streaming)."""
         if included_filenames is not None and not included_filenames:
             return None, []
 
-        embedding = llm_provider.embed(question, task_type="RETRIEVAL_QUERY")
-        results = self._search(embedding, n_results, session_id, included_filenames)
+        embedding = self.embed_fn(question, task_type="RETRIEVAL_QUERY")
+        results = self._search(embedding, n_results, session_id, included_filenames, question=question)
         sources, prompt = self._sources_and_prompt(question, results)
         if prompt is None:
             return None, []
@@ -144,10 +259,10 @@ class RAGEngine:
             return
 
         yield ("status", "Embedding your question...")
-        embedding = llm_provider.embed(question, task_type="RETRIEVAL_QUERY")
+        embedding = self.embed_fn(question, task_type="RETRIEVAL_QUERY")
 
         yield ("status", "Searching indexed documents...")
-        results = self._search(embedding, n_results, session_id, included_filenames)
+        results = self._search(embedding, n_results, session_id, included_filenames, question=question)
         sources, prompt = self._sources_and_prompt(question, results)
         if prompt is None:
             yield ("error", "No documents found. Please upload documents first.")
@@ -207,19 +322,38 @@ class RAGEngine:
                 questions.append(line)
         return questions[:3]
 
-    def _search(self, embedding, n_results, session_id, included_filenames=None):
+    def _search(self, embedding, n_results, session_id, included_filenames=None, question=None):
         """Retrieve the top matching chunks for an already-computed embedding,
-        scoped to session_id."""
+        scoped to session_id. In "hybrid" mode the dense ranking is fused with
+        a BM25 ranking of the question text (reciprocal rank fusion)."""
         where = self._scoped_where(
             session_id,
             filename={"$in": included_filenames} if included_filenames else None,
         )
-        return self.collection.query(
-            query_embeddings=[embedding],
-            n_results=n_results,
-            include=["documents", "metadatas", "distances"],
-            where=where,
+        if self.retrieval_mode != "hybrid" or not question:
+            return self.collection.query(
+                query_embeddings=[embedding],
+                n_results=n_results,
+                include=["documents", "metadatas", "distances"],
+                where=where,
+            )
+        # Rank every in-scope chunk both ways (brute force, as the store already is).
+        dense = self.collection.query(
+            query_embeddings=[embedding], n_results=10 ** 9,
+            include=["documents", "metadatas", "distances"], where=where,
         )
+        docs, metas, dists = dense["documents"][0], dense["metadatas"][0], dense["distances"][0]
+        lex = bm25_scores(question, docs)
+        lex_rank = {i: r for r, i in enumerate(sorted(range(len(docs)), key=lambda i: -lex[i]))}
+        fused = sorted(
+            range(len(docs)),
+            key=lambda i: -(1 / (RRF_K + i + 1) + (1 / (RRF_K + lex_rank[i] + 1) if lex[i] > 0 else 0)),
+        )[:n_results]
+        return {
+            "documents": [[docs[i] for i in fused]],
+            "metadatas": [[metas[i] for i in fused]],
+            "distances": [[dists[i] for i in fused]],
+        }
 
     @staticmethod
     def _scoped_where(session_id, **extra):
@@ -236,8 +370,6 @@ class RAGEngine:
     def _sources_and_prompt(self, question, results):
         if not results['documents'][0]:
             return [], None
-
-        context = "\n\n".join(results['documents'][0])
 
         # Keep the single best-scoring chunk per filename as its citation
         # snippet, so a source in the UI can show *what* was retrieved, not
@@ -260,14 +392,11 @@ class RAGEngine:
 
         sources = sorted(best_by_file.values(), key=lambda s: -s['similarity'])
 
-        prompt = f"""Based on the following context from multiple documents, answer the question accurately and concisely.
-
-Context:
-{context}
-
-Question: {question}
-
-Answer (be specific and cite which document if relevant). Then, on a new line, write exactly "{FOLLOWUP_MARKER}" followed by exactly 3 short follow-up questions the user could reasonably ask next about this document, each on its own line starting with "- ". Only ask about things the context above could plausibly answer."""
+        chunks = [
+            {"filename": meta["filename"], "text": doc}
+            for doc, meta in zip(results["documents"][0], results["metadatas"][0])
+        ]
+        prompt = build_prompt(question, chunks, mode=PROMPT_MODE, followups=True)
 
         return sources, prompt
 
